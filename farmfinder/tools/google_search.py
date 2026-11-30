@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from threading import BoundedSemaphore
 import urllib.parse
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List
 
 from ..config import Settings
 from .http_client import http_get_text, http_post_json, strip_html_tags
+
+
+# Limit simultaneous grounded requests across searches in this server process.
+_GROUNDING_SLOTS = BoundedSemaphore(2)
 
 
 def _search_via_gemini_grounding(query: str, focus: str, settings: Settings) -> Dict[str, Any]:
@@ -32,16 +37,19 @@ def _search_via_gemini_grounding(query: str, focus: str, settings: Settings) -> 
         f"검색어: {query}\n"
         f"중점 사항: {focus_instruction}\n"
         f"확인된 대표자명(회장/반장/농장주), 작목반명, 농장/법인명, 지역명(시·군·읍·면·리·도로명·번지), "
-        f"전화번호를 추측 없이 검색 결과에 나타난 그대로 구체적으로 정리해줘."
+        f"전화번호를 추측하지 말고, 가장 관련 있는 근거 최대 3건만 간결하게 정리해줘."
     )
 
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "tools": [{"google_search": {}}],
-        "generationConfig": {"temperature": 0.1},
+        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1536},
     }
 
-    status, data, raw_text = http_post_json(endpoint, payload, timeout=25.0)
+    if model in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
+        payload["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+
+    status, data, raw_text = http_post_json(endpoint, payload, timeout=35.0)
     if status != 200 or not data.get("candidates"):
         err_msg = data.get("error", {}).get("message", raw_text[:240])
         return {"ok": False, "status": status, "error": err_msg}
@@ -129,32 +137,46 @@ def _search_google_news_rss(query: str, limit: int = 8) -> List[Dict[str, str]]:
         return []
 
 
-def search_google(query: str, focus: str = "general", settings: Settings | None = None) -> Dict[str, Any]:
-    """구글 웹 검색 및 구글 뉴스 검색을 수행하여 기사·블로그·웹페이지 단서를 반환한다."""
-    cfg = settings or Settings.load()
-    result: Dict[str, Any] = {"query": query, "focus": focus}
+def google_search_batches(query: str, focus: str, cfg: Settings) -> Iterator[tuple[str, dict]]:
+    """Yield completed sources immediately. One failed provider cannot erase earlier batches."""
+    news = _search_google_news_rss(query, limit=6)
+    yield f"Google 뉴스 {len(news)}건", {"google_news_articles": news}
 
-    # 1. Serper 직접 검색 (설정된 경우)
     if cfg.serper_api_key:
-        serper_res = _search_via_serper(query, cfg)
-        if serper_res.get("ok"):
-            result["google_web_results"] = serper_res["items"]
+        try:
+            response = _search_via_serper(query, cfg)
+            items = response.get("items", [])
+            label = f"웹 검색 {len(items)}건" if response.get("ok") else "웹 검색 응답 오류"
+            yield label, {"google_web_results": items}
+        except OSError:
+            yield "웹 검색 연결 지연", {"web_notice": "웹 검색을 완료하지 못했습니다."}
 
-    # 2. Gemini Google Search Grounding 호출
-    grounding_res = _search_via_gemini_grounding(query, focus, cfg)
-    if grounding_res.get("ok"):
-        result["grounded_summary"] = grounding_res["summary"]
-        result["grounding_sources"] = grounding_res["sources"]
-        result["executed_queries"] = grounding_res["executed_queries"]
+    if not _GROUNDING_SLOTS.acquire(timeout=2):
+        notice = "Gemini 검색 요청이 몰려 이번 검색어는 다른 출처로 계속합니다."
+        yield notice, {"grounding_notice": notice}
+        return
+    try:
+        response = _search_via_gemini_grounding(query, focus, cfg)
+    except OSError:
+        response = {"ok": False, "error": "연결 또는 응답 시간 초과"}
+    finally:
+        _GROUNDING_SLOTS.release()
+
+    if response.get("ok"):
+        yield "Gemini 웹 검색 완료", {
+            "grounded_summary": response["summary"],
+            "grounding_sources": response["sources"],
+            "executed_queries": response["executed_queries"],
+        }
     else:
-        result["grounding_notice"] = (
-            f"Gemini Search Grounding 미사용/제한 ({grounding_res.get('error', '')}). "
-            "Google 뉴스 RSS 결과와 네이버 검색을 함께 활용합니다."
-        )
+        status = response.get("status")
+        reason = f"HTTP {status}" if status else response.get("error", "응답 오류")
+        notice = f"Gemini 웹 검색 미완료({reason}). 확보한 출처로 계속합니다."
+        yield notice, {"grounding_notice": notice}
 
-    # 3. 구글 뉴스 한국판 RSS (신문 기사 보강용으로 항상 병행)
-    news_items = _search_google_news_rss(query, limit=6)
-    if news_items:
-        result["google_news_articles"] = news_items
 
+def search_google(query: str, focus: str = "general", settings: Settings | None = None) -> Dict[str, Any]:
+    result = {"query": query, "focus": focus}
+    for _, fields in google_search_batches(query, focus, settings or Settings.load()):
+        result.update(fields)
     return result

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -78,20 +79,34 @@ def update_config(payload: ConfigUpdatePayload) -> dict:
     return res
 
 
+async def _stream_events(events: Iterator[dict], error_prefix: str, heartbeat: float = 10.0):
+    # Keep the SSE connection alive while a synchronous provider call is in flight.
+    while True:
+        pending = asyncio.create_task(asyncio.to_thread(next, events, None))
+        try:
+            while not pending.done():
+                done, _ = await asyncio.wait({pending}, timeout=heartbeat)
+                if not done:
+                    yield ": keep-alive\n\n"
+            item = pending.result()
+        except Exception as exc:
+            item = {"event": "error", "message": f"{error_prefix}: {exc}"}
+            yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+            return
+        finally:
+            if not pending.done():
+                pending.cancel()
+        if item is None:
+            return
+        yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+
+
 @app.post("/api/discover/stream")
 def discover_stream(req: DiscoveryInput) -> StreamingResponse:
     cfg = Settings.load()
 
-    def event_generator() -> Iterator[str]:
-        try:
-            for item in stream_regional_discovery(req, cfg):
-                yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            err = {"event": "error", "message": f"1단계 발굴 중 예외가 발생했습니다: {exc}"}
-            yield f"data: {json.dumps(err, ensure_ascii=False)}\n\n"
-
     return StreamingResponse(
-        event_generator(),
+        _stream_events(stream_regional_discovery(req, cfg), "1단계 발굴 중 예외가 발생했습니다"),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -105,16 +120,8 @@ def discover_stream(req: DiscoveryInput) -> StreamingResponse:
 def investigate_stream(clue: ClueInput) -> StreamingResponse:
     cfg = Settings.load()
 
-    def event_generator() -> Iterator[str]:
-        try:
-            for item in stream_investigation(clue, cfg):
-                yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            err = {"event": "error", "message": f"탐색 중 예외가 발생했습니다: {exc}"}
-            yield f"data: {json.dumps(err, ensure_ascii=False)}\n\n"
-
     return StreamingResponse(
-        event_generator(),
+        _stream_events(stream_investigation(clue, cfg), "탐색 중 예외가 발생했습니다"),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

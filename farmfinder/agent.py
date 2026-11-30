@@ -29,10 +29,10 @@ from .tools import (
     read_webpage,
     search_atfis,
     search_gap,
-    search_google,
     search_naver,
     verify_road_address,
 )
+from .tools.google_search import google_search_batches
 from .tools.http_client import http_post_json
 
 TOOL_LABELS = {
@@ -57,6 +57,11 @@ GEMINI_TOOL_DECLARATIONS = [
                 "query": {
                     "type": "STRING",
                     "description": "구글 검색어 (예: '의성 사과 작목반 회장', '봉양면 해오름농원 주소')",
+                },
+                "additional_queries": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"},
+                    "description": "서로 다른 조사 대상이 여럿일 때만 사용. 지역과 품목을 포함한 독립 검색어 최대 2개. 동일 검색어의 변형은 제외.",
                 },
                 "focus": {
                     "type": "STRING",
@@ -265,28 +270,6 @@ def _execute_tool(name: str, args: Dict[str, Any], settings: Settings) -> Tuple[
     """단일 도구를 실행하고 (결과 JSON, 쿼리 요약, 핵심 발견 요약, 관련 URL 리스트)를 반환한다."""
     urls: List[str] = []
 
-    if name == "search_google":
-        q = str(args.get("query", ""))
-        focus = str(args.get("focus", "general"))
-        res = search_google(query=q, focus=focus, settings=settings)
-        for s in res.get("grounding_sources", []) or []:
-            if s.get("url"):
-                urls.append(s["url"])
-        for n in res.get("google_news_articles", []) or []:
-            if n.get("url"):
-                urls.append(n["url"])
-        for w in res.get("google_web_results", []) or []:
-            if w.get("url"):
-                urls.append(w["url"])
-        summary_bits = []
-        if res.get("grounded_summary"):
-            summary_bits.append(f"구글 웹 요약 확보 ({len(res.get('grounding_sources', []))}개 웹 출처)")
-        if res.get("google_news_articles"):
-            summary_bits.append(f"구글 뉴스 기사 {len(res['google_news_articles'])}건")
-        if not summary_bits:
-            summary_bits.append(res.get("grounding_notice", "검색 완료"))
-        return res, f"검색어: {q}", " · ".join(summary_bits), urls[:6]
-
     if name == "search_naver":
         q = str(args.get("query", ""))
         cat = str(args.get("category", "all"))
@@ -465,12 +448,45 @@ def _extract_preview_leaders(tool_name: str, tool_output: Dict[str, Any]) -> Lis
                     "summary": str(m.get("snippet") or "")[:160],
                     "phone": str(m.get("phone") or "").strip(),
                     "source_title": title,
-                    "source_url": str(m.get("link") or ""),
+                    "source_url": str(m.get("link") or m.get("url") or ""),
                     "source_type": src_type,
                 }
             )
 
     return previews
+
+
+def _stream_google_tool(args: Dict[str, Any], settings: Settings, step_no: int):
+    """Send early source previews and return one tool response for this Gemini call."""
+    first = str(args.get("query") or "").strip()
+    extra = args.get("additional_queries") or []
+    supplied = [first] + (extra if isinstance(extra, list) else [])
+    queries = list(dict.fromkeys(q.strip() for q in supplied if isinstance(q, str) and q.strip()))
+    if not queries:
+        return {"error": "검색어를 입력해 주세요."}, "", "검색어 없음", []
+    focus = str(args.get("focus") or "general")
+    results, findings, urls = [], [], []
+    for index, query in enumerate(queries[:3], 1):
+        prefix = f"검색어 {index}/{min(3, len(queries))} · {query}"
+        yield ("event", {"event": "status", "message": f"{prefix} · 출처 조회 중"})
+        result = {"query": query, "focus": focus}
+        for label, fields in google_search_batches(query, focus, settings):
+            result.update(fields)
+            findings.append(label)
+            yield ("event", {"event": "status", "message": f"{prefix} · {label}"})
+            items = (fields.get("google_news_articles") or fields.get("google_web_results")
+                     or fields.get("grounding_sources") or [])
+            urls.extend(item["url"] for item in items if item.get("url"))
+            previews = _extract_preview_leaders("search_google", {"items": items})
+            if previews:
+                yield ("event", {"event": "partial_leaders", "step_no": step_no,
+                                 "tool_label": TOOL_LABELS["search_google"], "items": previews})
+        results.append(result)
+    output = results[0] if len(results) == 1 else {"searches": results}
+    if len(queries) > 3:
+        output["remaining_queries"] = queries[3:]
+        findings.append(f"미처리 검색어 {len(queries) - 3}개")
+    return output, " / ".join(queries[:3]), " · ".join(findings), list(dict.fromkeys(urls))[:6]
 
 
 def _run_gemini_tool_loop(
@@ -569,7 +585,11 @@ def _run_gemini_tool_loop(
                 },
             )
 
-            tool_output, q_summary, found_summary, urls = _execute_tool(fn_name, fn_args, settings)
+            if fn_name == "search_google":
+                outcome = yield from _stream_google_tool(fn_args, settings, step_counter)
+            else:
+                outcome = _execute_tool(fn_name, fn_args, settings)
+            tool_output, q_summary, found_summary, urls = outcome
             step_obj = TraceStep(
                 step_no=step_counter,
                 tool_name=fn_name,
