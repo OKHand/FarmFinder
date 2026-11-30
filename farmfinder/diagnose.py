@@ -22,11 +22,15 @@ def _check_gemini(cfg: Settings) -> Dict[str, Any]:
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         f"?key={urllib.parse.quote(cfg.gemini_api_key)}"
     )
-    status, data, raw = http_post_json(
-        endpoint,
-        {"contents": [{"role": "user", "parts": [{"text": "응답 테스트: OK만 출력해줘"}]}]},
-        timeout=15.0,
-    )
+    try:
+        status, data, raw = http_post_json(
+            endpoint,
+            {"contents": [{"role": "user", "parts": [{"text": "응답 테스트: OK만 출력해줘"}]}]},
+            timeout=15.0,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "연결 실패", "detail": str(exc)}
+
     if status != 200 or not data.get("candidates"):
         err = data.get("error", {}).get("message", raw[:180])
         return {"ok": False, "status": f"오류 (HTTP {status})", "detail": err}
@@ -43,14 +47,18 @@ def _check_google_grounding(cfg: Settings) -> Dict[str, Any]:
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         f"?key={urllib.parse.quote(cfg.gemini_api_key)}"
     )
-    status, data, raw = http_post_json(
-        endpoint,
-        {
-            "contents": [{"role": "user", "parts": [{"text": "경북 의성 사과 작목반을 구글 검색으로 1줄 요약해줘"}]}],
-            "tools": [{"google_search": {}}],
-        },
-        timeout=20.0,
-    )
+    try:
+        status, data, raw = http_post_json(
+            endpoint,
+            {
+                "contents": [{"role": "user", "parts": [{"text": "경북 의성 사과 작목반을 구글 검색으로 1줄 요약해줘"}]}],
+                "tools": [{"google_search": {}}],
+            },
+            timeout=20.0,
+        )
+    except Exception as exc:
+        return {"ok": False, "status": "연결 실패", "detail": str(exc)}
+
     if status != 200 or not data.get("candidates"):
         err = data.get("error", {}).get("message", raw[:180])
         return {
