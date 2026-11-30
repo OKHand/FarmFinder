@@ -352,6 +352,12 @@
     state.isRunning = true;
     state.selectedLeaderIdx = null;
     state.discoveryFilter = "전체";
+    state.discoveryResult = {
+      region,
+      crop_item: cropItem,
+      overview_summary: "",
+      leaders: [],
+    };
     const btn = el("start-discovery-btn");
     btn.disabled = true;
     btn.textContent = "지역 대표 작목반 · 농가 발굴 중...";
@@ -360,12 +366,15 @@
     el("discovery-panel").hidden = true;
     el("discovery-trace-panel").hidden = false;
     el("discovery-trace-list").innerHTML = "";
+    el("discovery-list").innerHTML = "";
     el("stage2-target-banner").hidden = true;
     el("clue-chain-panel").hidden = true;
     el("trace-panel").hidden = true;
     el("result-panel").hidden = true;
     el("candidates-panel").hidden = true;
     el("narrow-panel").hidden = true;
+
+    const seenPartialKeys = new Set();
 
     try {
       const response = await fetch("/api/discover/stream", {
@@ -407,6 +416,25 @@
             appendStepNode(traceListEl, "disc", evt);
           } else if (evt.event === "tool_end") {
             finishStepNode(traceListEl, "disc", evt.step);
+          } else if (evt.event === "partial_leaders") {
+            const incoming = evt.items || [];
+            let added = 0;
+            for (const item of incoming) {
+              const key = `${item.crop_group_name || ""}|${item.farm_name || ""}|${item.source_title || ""}`;
+              if (!seenPartialKeys.has(key)) {
+                seenPartialKeys.add(key);
+                state.discoveryResult.leaders.push(item);
+                added += 1;
+              }
+            }
+            if (added > 0 && state.discoveryResult.leaders.length > 0) {
+              el("discovery-panel").hidden = false;
+              el("discovery-body").hidden = false;
+              el("discovery-panel-title").textContent = `[실시간 수집 중] '${region} · ${cropItem}' 중간 확인 (${state.discoveryResult.leaders.length}건)`;
+              el("discovery-overview").textContent =
+                "각 DB·검색에서 확인되는 즉시 표시하고 있습니다. 모든 단계가 끝나면 AI가 중복을 정리해 최종 대표 목록을 완성합니다.";
+              renderDiscoveryLeaders();
+            }
           } else if (evt.event === "discovery_complete") {
             state.discoveryResult = evt.result;
             el("discovery-trace-panel").hidden = true;

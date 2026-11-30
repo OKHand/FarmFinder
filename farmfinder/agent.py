@@ -388,6 +388,91 @@ def _extract_json_block(text: str) -> Dict[str, Any]:
     return json.loads(cleaned)
 
 
+def _extract_preview_leaders(tool_name: str, tool_output: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """도구 실행 직후 UI에 중간 결과를 즉시 표시하기 위한 경량 미리보기 목록을 추출한다."""
+    previews: List[Dict[str, Any]] = []
+    if not isinstance(tool_output, dict):
+        return previews
+
+    if tool_name == "search_gap":
+        for m in (tool_output.get("api_matches") or [])[:6]:
+            if not isinstance(m, dict):
+                continue
+            group_name = str(m.get("group_name") or "").strip()
+            producer = str(m.get("producer_name") or "").strip()
+            addr = str(m.get("address") or "").strip()
+            cert_no = str(m.get("cert_no") or "").strip()
+            item = str(m.get("item_name") or "").strip()
+            if not (group_name or producer):
+                continue
+            previews.append(
+                {
+                    "leader_type": "대표 작목반" if group_name else "대표·선도 농가",
+                    "crop_group_name": group_name,
+                    "farm_name": producer,
+                    "representative": str(m.get("rep_name") or "").strip(),
+                    "crop_item": item,
+                    "sub_region": addr,
+                    "scale_or_badge": f"GAP 인증 {cert_no}".strip(),
+                    "summary": f"GAP 인증정보에서 확인됨 ({addr})" if addr else "GAP 인증정보에서 확인됨",
+                    "phone": str(m.get("phone") or "").strip(),
+                    "source_title": "농산물우수관리(GAP) 인증정보",
+                    "source_url": "https://www.gap.go.kr/portal/infosearch/gapFarmInfoSearch.do",
+                    "source_type": "GAP인증",
+                }
+            )
+    elif tool_name == "search_atfis":
+        for m in ((tool_output.get("web_matches") or []) + (tool_output.get("local_matches") or []))[:6]:
+            if not isinstance(m, dict):
+                continue
+            name = str(m.get("name") or m.get("company_name") or "").strip()
+            if not name:
+                continue
+            addr = str(m.get("address") or "").strip()
+            previews.append(
+                {
+                    "leader_type": "영농조합·법인",
+                    "crop_group_name": "",
+                    "farm_name": name,
+                    "representative": str(m.get("representative") or "").strip(),
+                    "crop_item": str(m.get("item") or "").strip(),
+                    "sub_region": addr,
+                    "scale_or_badge": "aT FIS 생산자",
+                    "summary": f"aT FIS 생산자정보 확인 ({addr})" if addr else "aT FIS 생산자정보 확인",
+                    "phone": str(m.get("phone") or "").strip(),
+                    "source_title": name,
+                    "source_url": str(m.get("source_url") or "https://www.atfis.or.kr/home/producer.do"),
+                    "source_type": "aT_FIS",
+                }
+            )
+    elif tool_name in ("search_naver", "search_google"):
+        for m in (tool_output.get("items") or [])[:5]:
+            if not isinstance(m, dict):
+                continue
+            title = str(m.get("title") or "").strip()
+            if not title:
+                continue
+            src_type = str(m.get("source_type") or ("네이버검색" if tool_name == "search_naver" else "구글검색"))
+            previews.append(
+                {
+                    "leader_type": "수집 중인 단서",
+                    "crop_group_name": "",
+                    "farm_name": title,
+                    "representative": "",
+                    "crop_item": "",
+                    "sub_region": str(m.get("address") or "").strip(),
+                    "scale_or_badge": src_type,
+                    "summary": str(m.get("snippet") or "")[:160],
+                    "phone": str(m.get("phone") or "").strip(),
+                    "source_title": title,
+                    "source_url": str(m.get("link") or ""),
+                    "source_type": src_type,
+                }
+            )
+
+    return previews
+
+
 def _run_gemini_tool_loop(
     system_instruction: str,
     user_prompt: str,
@@ -426,6 +511,17 @@ def _run_gemini_tool_loop(
         return 0, {}, ""
 
     for round_idx in range(1, max_steps + 1):
+        yield (
+            "event",
+            {
+                "event": "status",
+                "message": (
+                    f"AI가 검색 전략을 수립하고 첫 번째 조회를 시작합니다... (라운드 {round_idx}/{max_steps})"
+                    if round_idx == 1
+                    else f"수집한 결과를 AI가 분석하고 다음 단서를 찾고 있습니다... (라운드 {round_idx}/{max_steps})"
+                ),
+            },
+        )
         payload = {
             "systemInstruction": {"parts": [{"text": system_instruction}]},
             "contents": contents,
@@ -479,6 +575,18 @@ def _run_gemini_tool_loop(
             trace_steps_out.append(step_obj)
 
             yield ("event", {"event": "tool_end", "step": step_obj.model_dump()})
+
+            previews = _extract_preview_leaders(fn_name, tool_output)
+            if previews:
+                yield (
+                    "event",
+                    {
+                        "event": "partial_leaders",
+                        "step_no": step_counter,
+                        "tool_label": label,
+                        "items": previews,
+                    },
+                )
 
             resp_obj: Dict[str, Any] = {"name": fn_name, "response": {"result": tool_output}}
             if fc.get("id"):
