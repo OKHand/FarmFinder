@@ -167,7 +167,7 @@ DISCOVERY_SYSTEM_INSTRUCTION = """당신은 대한민국 농산물 주산지 분
 을 폭넓게 조사하여 한눈에 비교·선택할 수 있는 목록으로 정리해 주세요.
 
 [1단계 발굴 지침]
-1. `search_google` (예: '{지역} {품목} 작목반 회장', '{지역} {품목} 공선출하회 선도농가'), `search_naver` (뉴스·블로그·지역업체), `search_gap` (품목·지역 기준 단체인증/농가 조회), `search_atfis` (품목·지역 기준 법인/농협 조회)를 고루 활용하세요.
+1. `search_google` (예: '{지역} {품목} 작목반', '{지역} {품목} 선도농가'), `search_naver` (뉴스·블로그·지역업체), `search_gap` (품목·지역 기준 단체인증/농가 조회), `search_atfis` (품목·지역 기준 법인/농협 조회)를 고루 활용하세요. 특히 `search_naver`와 `search_google`은 5단어 이상 길게 넣으면 0건이 나올 수 있으므로 '{지역} {품목} 작목반'처럼 핵심 2~3단어로 간결하게 검색하세요.
 2. 유망한 신문 기사(농민신문, 한국농어민신문, 지방지 등)가 보이면 필요시 `read_webpage`로 본문을 열어 정확한 작목반명, 회장/대표 성명, 소속 읍·면을 확인하세요.
 3. 절대 실존하지 않는 단체명이나 인명을 지어내지 마세요. 실제 검색 결과·공공데이터에서 확인된 단체·농가만 포함하세요.
 4. 확인된 권역 주소(`sub_region`)는 1단계에서 파악된 수준(예: '경북 의성군 봉양면', '충남 논산시 상월면' 등)으로 적고, 이미 전화번호나 상세 주소가 같이 나온 경우에만 함께 기재하세요.
@@ -327,9 +327,17 @@ def _execute_tool(name: str, args: Dict[str, Any], settings: Settings) -> Tuple[
             settings=settings,
         )
         q_desc = " / ".join(x for x in [p_name, item, reg, c_no] if x) or "전체"
-        total = len(res.get("api_matches") or []) + len(res.get("local_csv_matches") or [])
+        api_matches = res.get("api_matches") or []
+        csv_matches = res.get("local_csv_matches") or []
+        total = len(api_matches) + len(csv_matches)
+        compact_res = dict(res)
+        compact_res["api_matches"] = [
+            {k: v for k, v in m.items() if k != "raw_preview"}
+            for m in api_matches[:10]
+        ]
+        compact_res["local_csv_matches"] = csv_matches[:10]
         msg = f"GAP 인증 매칭 {total}건" if res.get("ok") else res.get("api_notice") or res.get("error", "0건")
-        return res, q_desc, msg, ["https://www.gap.go.kr/portal/infosearch/gapFarmInfoSearch.do"]
+        return compact_res, q_desc, msg, ["https://www.gap.go.kr/portal/infosearch/gapFarmInfoSearch.do"]
 
     if name == "search_atfis":
         kw = str(args.get("keyword", ""))
@@ -337,13 +345,18 @@ def _execute_tool(name: str, args: Dict[str, Any], settings: Settings) -> Tuple[
         reg = str(args.get("region", ""))
         res = search_atfis(keyword=kw, item_name=item, region=reg)
         q_desc = " / ".join(x for x in [kw, item, reg] if x) or "생산자 조회"
-        web_cnt = len(res.get("web_matches") or [])
-        loc_cnt = len(res.get("local_matches") or [])
-        for m in (res.get("web_matches") or [])[:3]:
+        web_matches = res.get("web_matches") or []
+        loc_matches = res.get("local_matches") or []
+        web_cnt = len(web_matches)
+        loc_cnt = len(loc_matches)
+        for m in web_matches[:3]:
             if m.get("source_url"):
                 urls.append(m["source_url"])
+        compact_res = dict(res)
+        compact_res["web_matches"] = web_matches[:10]
+        compact_res["local_matches"] = loc_matches[:10]
         msg = f"aT FIS 매칭 {web_cnt + loc_cnt}건" if res.get("ok") else res.get("error", "조회 실패")
-        return res, q_desc, msg, urls or ["https://www.atfis.or.kr/home/producer.do"]
+        return compact_res, q_desc, msg, urls or ["https://www.atfis.or.kr/home/producer.do"]
 
     if name == "verify_road_address":
         kw = str(args.get("keyword", ""))
@@ -394,6 +407,24 @@ def _run_gemini_tool_loop(
     step_counter = 0
     final_text = ""
 
+    def _post_gemini(req_payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any], str]:
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                return http_post_json(endpoint, req_payload, timeout=90.0)
+            except TimeoutError as exc:
+                last_exc = exc
+                if attempt == 1:
+                    raise
+            except OSError as exc:
+                if "timed out" in str(exc).lower() and attempt == 0:
+                    last_exc = exc
+                    continue
+                raise
+        if last_exc:
+            raise last_exc
+        return 0, {}, ""
+
     for round_idx in range(1, max_steps + 1):
         payload = {
             "systemInstruction": {"parts": [{"text": system_instruction}]},
@@ -402,7 +433,7 @@ def _run_gemini_tool_loop(
             "generationConfig": {"temperature": 0.15},
         }
 
-        status, data, raw_text = http_post_json(endpoint, payload, timeout=40.0)
+        status, data, raw_text = _post_gemini(payload)
         if status != 200 or not data.get("candidates"):
             err_detail = data.get("error", {}).get("message", raw_text[:300])
             yield ("error", f"Gemini API 호출 실패 (HTTP {status}): {err_detail}")
@@ -489,7 +520,7 @@ def _run_gemini_tool_loop(
             "contents": contents,
             "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
         }
-        status, data, _ = http_post_json(endpoint, finalize_payload, timeout=35.0)
+        status, data, _ = _post_gemini(finalize_payload)
         if status == 200 and data.get("candidates"):
             parts = data["candidates"][0].get("content", {}).get("parts", [])
             txt = "\n".join(p.get("text", "") for p in parts if p.get("text") and not p.get("thought")).strip()
