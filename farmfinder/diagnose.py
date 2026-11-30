@@ -82,19 +82,44 @@ def _check_naver(cfg: Settings) -> Dict[str, Any]:
     if not cfg.has_naver:
         return {"ok": False, "status": "미설정", "detail": "NAVER_CLIENT_ID / SECRET이 비어 있습니다."}
 
-    url = "https://openapi.naver.com/v1/search/news.json?query=" + urllib.parse.quote("사과 작목반") + "&display=1"
-    headers = {
-        "X-Naver-Client-Id": cfg.naver_client_id,
-        "X-Naver-Client-Secret": cfg.naver_client_secret,
+    qs = urllib.parse.urlencode({"query": "사과 작목반", "display": 1})
+    hub_url = f"https://naverapihub.apigw.ntruss.com/search/v1/news?{qs}"
+    hub_headers = {
+        "X-NCP-APIGW-API-KEY-ID": cfg.naver_client_id,
+        "X-NCP-APIGW-API-KEY": cfg.naver_client_secret,
     }
     try:
-        status, body, _ = http_get_text(url, headers=headers, timeout=10.0)
+        status, body, _ = http_get_text(hub_url, headers=hub_headers, timeout=10.0)
         if status == 200:
             parsed = json.loads(body)
-            return {"ok": True, "status": "정상 연결", "detail": f"검색 응답 정상 (총 {parsed.get('total', 0)}건 매칭)"}
-        return {"ok": False, "status": f"오류 (HTTP {status})", "detail": body[:180]}
+            return {
+                "ok": True,
+                "status": "정상 연결 (API HUB)",
+                "detail": f"NAVER API HUB 검색 응답 정상 (총 {parsed.get('total', 0)}건 매칭)",
+            }
     except Exception as exc:
-        return {"ok": False, "status": "연결 실패", "detail": str(exc)}
+        status, body = 0, str(exc)
+
+    # 레거시 developers.naver.com 키인지도 병행 확인
+    if status in (0, 401, 403):
+        leg_url = f"https://openapi.naver.com/v1/search/news.json?{qs}"
+        leg_headers = {
+            "X-Naver-Client-Id": cfg.naver_client_id,
+            "X-Naver-Client-Secret": cfg.naver_client_secret,
+        }
+        try:
+            leg_status, leg_body, _ = http_get_text(leg_url, headers=leg_headers, timeout=10.0)
+            if leg_status == 200:
+                parsed = json.loads(leg_body)
+                return {
+                    "ok": True,
+                    "status": "정상 연결 (개발자센터)",
+                    "detail": f"검색 응답 정상 (총 {parsed.get('total', 0)}건 매칭)",
+                }
+        except Exception:
+            pass
+
+    return {"ok": False, "status": f"오류 (HTTP {status})", "detail": body[:200]}
 
 
 def _check_gap(cfg: Settings) -> Dict[str, Any]:
@@ -138,25 +163,24 @@ def _check_juso(cfg: Settings) -> Dict[str, Any]:
     if not cfg.has_juso:
         return {"ok": False, "status": "미설정", "detail": "JUSO_API_KEY가 비어 있습니다."}
 
-    params = {
-        "confmKey": cfg.juso_api_key,
-        "currentPage": 1,
-        "countPerPage": 1,
-        "keyword": "세종특별자치시 도움6로 42",
-        "resultType": "json",
-    }
-    url = f"{JUSO_API_ENDPOINT}?{urllib.parse.urlencode(params)}"
+    from .tools.juso_api import _query_juso_once, _query_vworld_once
+
     try:
-        status, body, _ = http_get_text(url, timeout=10.0)
-        parsed = json.loads(body)
-        common = parsed.get("results", {}).get("common", {})
-        code = common.get("errorCode", "")
-        msg = common.get("errorMessage", "")
-        if status == 200 and code == "0":
-            return {"ok": True, "status": "정상 연결", "detail": "도로명주소 API 승인키 및 요청주소 정상"}
-        return {"ok": False, "status": f"오류 ({code or status})", "detail": msg or body[:180]}
+        juso_res = _query_juso_once("세종특별자치시 도움6로 42", cfg.juso_api_key, count=1)
+        if juso_res.get("ok"):
+            return {"ok": True, "status": "정상 연결 (행안부)", "detail": "행안부 도로명주소 API 승인키 정상"}
     except Exception as exc:
-        return {"ok": False, "status": "연결 실패", "detail": str(exc)}
+        juso_res = {"ok": False, "error": str(exc)}
+
+    vw_res = _query_vworld_once("세종특별자치시 도움6로 42", cfg.juso_api_key, count=1)
+    if vw_res.get("ok") and vw_res.get("addresses"):
+        return {"ok": True, "status": "정상 연결 (브이월드)", "detail": "국토교통부 브이월드(vworld.kr) 주소검색 API 정상"}
+
+    return {
+        "ok": False,
+        "status": "인증/요청 오류",
+        "detail": f"행안부: {juso_res.get('error', '')} / 브이월드: {vw_res.get('error', '응답 없음')}",
+    }
 
 
 def _check_atfis() -> Dict[str, Any]:
