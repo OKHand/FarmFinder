@@ -48,13 +48,14 @@ def _parse_gap_response(body: str) -> List[Dict[str, str]]:
         except json.JSONDecodeError:
             pass
 
-    # 2. XML 파싱 시도
+    # 2. XML 파싱 시도 (<item>, <row>, <ROW>, <ITEM> 등 대소문자 모두 지원)
     if text.startswith("<"):
         try:
             root = ET.fromstring(text)
             rows: List[Dict[str, str]] = []
-            for item_el in root.findall(".//item") or root.findall(".//row"):
-                row_dict = {child.tag: (child.text or "").strip() for child in item_el}
+            row_elements = [el for el in root.iter() if el.tag.lower() in ("item", "row")]
+            for item_el in row_elements:
+                row_dict = {child.tag: (child.text or "").strip() for child in item_el if len(child) == 0}
                 if row_dict:
                     rows.append(row_dict)
             return rows

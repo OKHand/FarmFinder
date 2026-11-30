@@ -25,8 +25,11 @@ def _check_gemini(cfg: Settings) -> Dict[str, Any]:
     try:
         status, data, raw = http_post_json(
             endpoint,
-            {"contents": [{"role": "user", "parts": [{"text": "응답 테스트: OK만 출력해줘"}]}]},
-            timeout=15.0,
+            {
+                "contents": [{"role": "user", "parts": [{"text": "OK"}]}],
+                "generationConfig": {"maxOutputTokens": 16, "temperature": 0},
+            },
+            timeout=25.0,
         )
     except Exception as exc:
         return {"ok": False, "status": "연결 실패", "detail": str(exc)}
@@ -39,8 +42,26 @@ def _check_gemini(cfg: Settings) -> Dict[str, Any]:
 
 
 def _check_google_grounding(cfg: Settings) -> Dict[str, Any]:
+    # Serper.dev API 키가 설정된 경우 우선 점검
+    if cfg.serper_api_key:
+        try:
+            s_status, s_data, s_raw = http_post_json(
+                "https://google.serper.dev/search",
+                {"q": "의성 사과 작목반", "gl": "kr", "hl": "ko", "num": 2},
+                headers={"X-API-KEY": cfg.serper_api_key},
+                timeout=12.0,
+            )
+            if s_status == 200 and (s_data.get("organic") or []):
+                return {
+                    "ok": True,
+                    "status": "정상 연결 (Serper)",
+                    "detail": f"Serper 구글 웹검색 정상 ({len(s_data['organic'])}건 테스트 수신)",
+                }
+        except Exception:
+            pass
+
     if not cfg.has_gemini:
-        return {"ok": False, "status": "미설정", "detail": "GEMINI_API_KEY가 필요합니다."}
+        return {"ok": False, "status": "미설정", "detail": "GEMINI_API_KEY 또는 SERPER_API_KEY가 필요합니다."}
 
     model = cfg.gemini_search_model or cfg.gemini_model or "gemini-2.5-flash"
     endpoint = (
