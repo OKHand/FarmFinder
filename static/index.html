@@ -446,6 +446,16 @@
         </div>
 
         <div>
+          <label class="field-label" for="cfg-gap-url">GAP OpenAPI 요청주소 (다른 버전 API 사용 시 변경 가능)</label>
+          <input
+            id="cfg-gap-url"
+            class="input mono"
+            type="text"
+            value="https://apis.data.go.kr/1543145/GAPCERTINFO/getCertDataList"
+          />
+        </div>
+
+        <div>
           <label class="field-label" for="cfg-serper-key">(선택) Serper.dev API Key — 무료 티어에서 구글 검색 보강이 필요할 때</label>
           <input id="cfg-serper-key" class="input mono" type="password" placeholder="선택 사항" autocomplete="off" />
         </div>
@@ -503,8 +513,12 @@
           <p id="local-csv-list-text" class="panel-caption"></p>
         </div>
 
+        <div id="diagnose-result-box" class="reasoning-box" hidden style="margin: 4px 0;"></div>
+
         <div class="action-footer" style="margin-top: 8px;">
-          <span></span>
+          <button id="run-diagnose-btn" type="button" class="btn btn-secondary">
+            API 연결 테스트 (진단)
+          </button>
           <div style="display: flex; gap: 8px;">
             <button id="cancel-settings-btn" type="button" class="btn btn-secondary">취소</button>
             <button id="save-settings-btn" type="submit" class="btn btn-primary">설정 저장 및 적용</button>

@@ -96,6 +96,9 @@
       if (apis.gemini?.model) {
         el("cfg-gemini-model").value = apis.gemini.model;
       }
+      if (apis.gap?.url) {
+        el("cfg-gap-url").value = apis.gap.url;
+      }
       el("apps-script-snippet").textContent = state.appsScriptCode;
 
       const csvFiles = data.local_csv_files || [];
@@ -905,6 +908,7 @@
         NAVER_CLIENT_ID: el("cfg-naver-id").value,
         NAVER_CLIENT_SECRET: el("cfg-naver-secret").value,
         DATA_GO_KR_API_KEY: el("cfg-gap-key").value,
+        GAP_API_URL: el("cfg-gap-url").value,
         JUSO_API_KEY: el("cfg-juso-key").value,
         SERPER_API_KEY: el("cfg-serper-key").value,
         GOOGLE_SHEET_ID: el("cfg-sheet-id").value,
@@ -924,6 +928,49 @@
         closeModal();
         await refreshStatus();
         showToast("API 키 및 시트 설정이 .env에 저장되었습니다.");
+      }
+    });
+
+    el("run-diagnose-btn").addEventListener("click", async () => {
+      const btn = el("run-diagnose-btn");
+      const box = el("diagnose-result-box");
+      btn.disabled = true;
+      btn.textContent = "연결 점검 중...";
+      box.hidden = false;
+      box.innerHTML = "저장된 API 키로 실제 요청 테스트를 진행하고 있습니다 (약 5초 소요)...";
+
+      try {
+        const res = await fetch("/api/diagnose", { method: "POST" });
+        const data = await res.json();
+        const r = data.results || {};
+        const labels = [
+          ["gemini", "1. Gemini AI 추론"],
+          ["google_grounding", "2. 구글 웹 검색 (Grounding)"],
+          ["naver", "3. 네이버 검색 API"],
+          ["gap", "4. 공공데이터포털 GAP API"],
+          ["juso", "5. 행안부 도로명주소 API"],
+          ["atfis", "6. aT FIS 생산자 페이지"],
+        ];
+        box.innerHTML = labels
+          .map(([k, title]) => {
+            const item = r[k] || { ok: false, status: "확인불가", detail: "" };
+            const badgeCls = item.ok ? "badge-verified" : "badge-demo";
+            return `
+              <div style="padding: 6px 0; border-bottom: 1px solid var(--border-hairline);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <strong>${escapeHtml(title)}</strong>
+                  <span class="badge ${badgeCls}">${escapeHtml(item.status)}</span>
+                </div>
+                <div style="font-size:0.78rem; color:var(--text-secondary); margin-top:2px;">${escapeHtml(item.detail)}</div>
+              </div>
+            `;
+          })
+          .join("");
+      } catch (err) {
+        box.textContent = `진단 요청 실패: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "API 연결 테스트 (진단)";
       }
     });
 

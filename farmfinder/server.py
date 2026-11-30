@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .agent import stream_investigation, stream_regional_discovery
 from .config import BASE_DIR, DATA_DIR, EDITABLE_KEYS, Settings, load_dotenv_file, save_env_updates
+from .diagnose import run_all_diagnostics
 from .models import ClueInput, ConfigUpdatePayload, DiscoveryInput, SheetSavePayload
 from .sheets import APPS_SCRIPT_GUIDE_CODE, append_to_google_sheet
 from .storage import (
@@ -47,6 +48,12 @@ def get_status() -> dict:
     local_csvs = [p.name for p in sorted(DATA_DIR.glob("*.csv"))]
     summary["local_csv_files"] = local_csvs
     return summary
+
+
+@app.post("/api/diagnose")
+def diagnose_apis() -> dict:
+    cfg = Settings.load()
+    return {"results": run_all_diagnostics(cfg)}
 
 
 @app.post("/api/config")
