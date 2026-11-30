@@ -510,6 +510,12 @@ def _run_gemini_tool_loop(
             raise last_exc
         return 0, {}, ""
 
+    gen_cfg: Dict[str, Any] = {"temperature": 0.15}
+    final_gen_cfg: Dict[str, Any] = {"temperature": 0.1, "responseMimeType": "application/json"}
+    if "2.5-flash" in model:
+        gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+        final_gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+
     for round_idx in range(1, max_steps + 1):
         yield (
             "event",
@@ -526,7 +532,7 @@ def _run_gemini_tool_loop(
             "systemInstruction": {"parts": [{"text": system_instruction}]},
             "contents": contents,
             "tools": [{"functionDeclarations": tool_declarations}],
-            "generationConfig": {"temperature": 0.15},
+            "generationConfig": gen_cfg,
         }
 
         status, data, raw_text = _post_gemini(payload)
@@ -626,7 +632,7 @@ def _run_gemini_tool_loop(
         finalize_payload = {
             "systemInstruction": {"parts": [{"text": system_instruction}]},
             "contents": contents,
-            "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+            "generationConfig": final_gen_cfg,
         }
         status, data, _ = _post_gemini(finalize_payload)
         if status == 200 and data.get("candidates"):

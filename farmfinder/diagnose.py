@@ -22,14 +22,17 @@ def _check_gemini(cfg: Settings) -> Dict[str, Any]:
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         f"?key={urllib.parse.quote(cfg.gemini_api_key)}"
     )
+    gen_cfg: Dict[str, Any] = {"maxOutputTokens": 16, "temperature": 0}
+    if "2.5-flash" in model:
+        gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
     try:
         status, data, raw = http_post_json(
             endpoint,
             {
                 "contents": [{"role": "user", "parts": [{"text": "OK"}]}],
-                "generationConfig": {"maxOutputTokens": 16, "temperature": 0},
+                "generationConfig": gen_cfg,
             },
-            timeout=25.0,
+            timeout=45.0,
         )
     except Exception as exc:
         return {"ok": False, "status": "연결 실패", "detail": str(exc)}
