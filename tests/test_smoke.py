@@ -34,6 +34,7 @@ from farmfinder.tools.web_search import (
     parse_duckduckgo_html,
     parse_searxng_html,
     parse_searxng_json,
+    parse_tavily_json,
 )
 from farmfinder.tools.webpage_reader import _normalize_naver_blog_url
 
@@ -190,6 +191,12 @@ class FarmFinderUnitTests(unittest.TestCase):
         sx_html_items = parse_searxng_html(sx_html)
         self.assertEqual(len(sx_html_items), 1)
         self.assertEqual(sx_html_items[0]["url"], "https://news.example.com/3")
+
+        tv_json = '{"results":[{"title":"천안 멜론 공선회","url":"https://tavily.example.com/4","content":"<b>수신면</b> 출하 농가"}]}'
+        tv_items = parse_tavily_json(tv_json)
+        self.assertEqual(len(tv_items), 1)
+        self.assertEqual(tv_items[0]["source_type"], "Tavily")
+        self.assertEqual(tv_items[0]["snippet"], "수신면 출하 농가")
 
 
 if __name__ == "__main__":

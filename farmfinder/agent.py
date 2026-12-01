@@ -33,12 +33,14 @@ from .tools import (
     search_google,
     search_naver,
     search_searxng,
+    search_tavily,
     verify_road_address,
 )
 from .tools.http_client import http_post_json
 
 TOOL_LABELS = {
     "search_google": "구글 웹·뉴스 검색",
+    "search_tavily": "Tavily AI 웹 검색",
     "search_duckduckgo": "DuckDuckGo 웹 검색",
     "search_searxng": "SearXNG 메타검색",
     "search_naver": "네이버 뉴스·블로그·지역 검색",
@@ -65,6 +67,22 @@ GEMINI_TOOL_DECLARATIONS = [
                 "focus": {
                     "type": "STRING",
                     "description": "검색 초점: general | news | blog | address",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "search_tavily",
+        "description": (
+            "Tavily AI 웹 검색으로 정제된 한국 농가·작목반·법인 웹 문서와 본문 스니펫을 수집합니다 (TAVILY_API_KEY 설정 시 활성)."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {
+                    "type": "STRING",
+                    "description": "검색어 (예: '천안 멜론 작목반 대표')",
                 },
             },
             "required": ["query"],
@@ -204,7 +222,7 @@ DISCOVERY_SYSTEM_INSTRUCTION = """당신은 대한민국 농산물 주산지 분
 을 폭넓게 조사하여 한눈에 비교·선택할 수 있는 목록으로 정리해 주세요.
 
 [1단계 발굴 지침]
-1. `search_google` (예: '{지역} {품목} 작목반', '{지역} {품목} 선도농가'), `search_duckduckgo`, `search_searxng`, `search_naver` (뉴스·블로그·지역업체), `search_gap` (품목·지역 기준 단체인증/농가 조회), `search_atfis` (품목·지역 기준 법인/농협 조회)를 고루 활용하세요. 특히 `search_naver`, `search_google`, `search_duckduckgo`, `search_searxng`는 5단어 이상 길게 넣으면 0건이 나올 수 있으므로 '{지역} {품목} 작목반'처럼 핵심 2~3단어로 간결하게 검색하세요.
+1. `search_google` (예: '{지역} {품목} 작목반', '{지역} {품목} 선도농가'), `search_tavily` (Tavily 키 설정 시), `search_duckduckgo`, `search_searxng`, `search_naver` (뉴스·블로그·지역업체), `search_gap` (품목·지역 기준 단체인증/농가 조회), `search_atfis` (품목·지역 기준 법인/농협 조회)를 고루 활용하세요. 특히 `search_naver`, `search_google`, `search_duckduckgo`, `search_searxng`는 5단어 이상 길게 넣으면 0건이 나올 수 있으므로 '{지역} {품목} 작목반'처럼 핵심 2~3단어로 간결하게 검색하세요.
 2. 유망한 신문 기사(농민신문, 한국농어민신문, 지방지 등)가 보이면 필요시 `read_webpage`로 본문을 열어 정확한 작목반명, 회장/대표 성명, 소속 읍·면을 확인하세요.
 3. 절대 실존하지 않는 단체명이나 인명을 지어내지 마세요. 실제 검색 결과·공공데이터에서 확인된 단체·농가만 포함하세요.
 4. 확인된 권역 주소(`sub_region`)는 1단계에서 파악된 수준(예: '경북 의성군 봉양면', '충남 논산시 상월면' 등)으로 적고, 이미 전화번호나 상세 주소가 같이 나온 경우에만 함께 기재하세요.
@@ -334,6 +352,16 @@ def _execute_tool(name: str, args: Dict[str, Any], settings: Settings) -> Tuple[
             if it.get("url"):
                 urls.append(it["url"])
         msg = f"DuckDuckGo 웹 검색 {len(items)}건" if items else (res.get("error") or "결과 없음")
+        return res, f"검색어: {q}", msg, urls
+
+    if name == "search_tavily":
+        q = str(args.get("query", ""))
+        res = search_tavily(query=q, settings=settings)
+        items = res.get("items") or []
+        for it in items[:6]:
+            if it.get("url"):
+                urls.append(it["url"])
+        msg = f"Tavily 웹 검색 {len(items)}건" if items else (res.get("error") or "결과 없음")
         return res, f"검색어: {q}", msg, urls
 
     if name == "search_searxng":
@@ -504,7 +532,7 @@ def _extract_preview_leaders(tool_name: str, tool_output: Dict[str, Any]) -> Lis
                     "source_type": "aT_FIS",
                 }
             )
-    elif tool_name in ("search_naver", "search_google", "search_duckduckgo", "search_searxng"):
+    elif tool_name in ("search_naver", "search_google", "search_duckduckgo", "search_searxng", "search_tavily"):
         raw_items = list(tool_output.get("items") or [])
         if tool_name == "search_google":
             raw_items = list(tool_output.get("google_web_results") or []) + list(tool_output.get("google_news_articles") or [])
@@ -513,6 +541,7 @@ def _extract_preview_leaders(tool_name: str, tool_output: Dict[str, Any]) -> Lis
             "search_google": "구글검색",
             "search_duckduckgo": "DuckDuckGo",
             "search_searxng": "SearXNG",
+            "search_tavily": "Tavily",
         }[tool_name]
         for m in raw_items[:5]:
             if not isinstance(m, dict):

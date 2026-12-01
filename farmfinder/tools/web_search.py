@@ -8,7 +8,7 @@ import urllib.parse
 from typing import Any, Dict, List
 
 from ..config import Settings
-from .http_client import http_get_text, strip_html_tags
+from .http_client import http_get_text, http_post_json, strip_html_tags
 
 DEFAULT_SEARXNG_INSTANCES = [
     "https://search.lumy.live",
@@ -248,3 +248,66 @@ def search_searxng(query: str, limit: int = 8, settings: Settings | None = None)
         "items": [],
         "error": last_err or "일치하는 SearXNG 검색 결과 없음",
     }
+
+
+def parse_tavily_json(raw_json: str, limit: int = 8) -> List[Dict[str, str]]:
+    """Tavily Search API 응답에서 제목·URL·스니펫 목록을 파싱한다."""
+    data = json.loads(raw_json or "{}")
+    results = data.get("results") or []
+    items: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    for row in results:
+        if not isinstance(row, dict):
+            continue
+        title = strip_html_tags(str(row.get("title") or ""))
+        url = str(row.get("url") or "").strip()
+        if not title or not url.startswith(("http://", "https://")) or url in seen:
+            continue
+        seen.add(url)
+        items.append(
+            {
+                "title": title,
+                "url": url,
+                "snippet": strip_html_tags(str(row.get("content") or ""))[:240],
+                "source_type": "Tavily",
+            }
+        )
+        if len(items) >= limit:
+            break
+    return items
+
+
+def search_tavily(query: str, limit: int = 8, settings: Settings | None = None) -> Dict[str, Any]:
+    """Tavily Search API로 한국 농업 기사·블로그·법인 정보를 검색한다."""
+    q = query.strip()
+    if not q:
+        return {"ok": False, "items": [], "error": "검색어가 비어 있습니다."}
+
+    cfg = settings or Settings.load()
+    key = (cfg.tavily_api_key or "").strip()
+    if not key:
+        return {"ok": False, "items": [], "error": "TAVILY_API_KEY가 설정되지 않았습니다."}
+
+    payload = {
+        "api_key": key,
+        "query": q,
+        "search_depth": "basic",
+        "max_results": min(max(1, limit), 10),
+        "include_answer": False,
+    }
+    try:
+        status, data, raw_text = http_post_json(
+            "https://api.tavily.com/search",
+            payload,
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=15.0,
+        )
+        if status != 200:
+            safe_err = raw_text[:200].replace(key, "***")
+            return {"ok": False, "engine": "Tavily", "query": q, "items": [], "error": f"Tavily HTTP {status}: {safe_err}"}
+        items = parse_tavily_json(json.dumps(data, ensure_ascii=False), limit=limit)
+        return {"ok": True, "engine": "Tavily", "query": q, "items": items}
+    except Exception as exc:
+        safe_msg = str(exc).replace(key, "***")
+        return {"ok": False, "engine": "Tavily", "query": q, "items": [], "error": safe_msg}
+

@@ -254,11 +254,31 @@ def _check_searxng(cfg: Settings) -> Dict[str, Any]:
     }
 
 
+def _check_tavily(cfg: Settings) -> Dict[str, Any]:
+    if not cfg.has_tavily:
+        return {"ok": False, "status": "미설정", "detail": "TAVILY_API_KEY가 비어 있습니다 (선택 사항)."}
+    from .tools.web_search import search_tavily
+
+    res = search_tavily("의성 사과 작목반", limit=3, settings=cfg)
+    if res.get("ok") and res.get("items"):
+        return {
+            "ok": True,
+            "status": "정상 연결",
+            "detail": f"Tavily 웹검색 정상 ({len(res['items'])}건 수신)",
+        }
+    return {
+        "ok": False,
+        "status": "오류",
+        "detail": res.get("error", "응답 없음"),
+    }
+
+
 def run_all_diagnostics(settings: Settings | None = None) -> Dict[str, Any]:
     cfg = settings or Settings.load()
     return {
         "gemini": _check_gemini(cfg),
         "google_grounding": _check_google_grounding(cfg),
+        "tavily": _check_tavily(cfg),
         "duckduckgo": _check_duckduckgo(),
         "searxng": _check_searxng(cfg),
         "naver": _check_naver(cfg),

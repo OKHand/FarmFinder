@@ -17,6 +17,7 @@ EDITABLE_KEYS = [
     "GEMINI_MODEL",
     "GEMINI_SEARCH_MODEL",
     "SERPER_API_KEY",
+    "TAVILY_API_KEY",
     "SEARXNG_URL",
     "NAVER_CLIENT_ID",
     "NAVER_CLIENT_SECRET",
@@ -57,6 +58,7 @@ class Settings:
     gemini_model: str = "gemini-4-hydrogen"
     gemini_search_model: str = "gemini-4-hydrogen"
     serper_api_key: str = ""
+    tavily_api_key: str = ""
     searxng_url: str = ""
     naver_client_id: str = ""
     naver_client_secret: str = ""
@@ -79,6 +81,7 @@ class Settings:
             gemini_model=gemini_model,
             gemini_search_model=search_model,
             serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
+            tavily_api_key=os.getenv("TAVILY_API_KEY", "").strip(),
             searxng_url=os.getenv("SEARXNG_URL", "").strip(),
             naver_client_id=os.getenv("NAVER_CLIENT_ID", "").strip(),
             naver_client_secret=os.getenv("NAVER_CLIENT_SECRET", "").strip(),
@@ -97,6 +100,10 @@ class Settings:
     @property
     def has_gemini(self) -> bool:
         return bool(self.gemini_api_key)
+
+    @property
+    def has_tavily(self) -> bool:
+        return bool(self.tavily_api_key)
 
     @property
     def has_naver(self) -> bool:
@@ -149,6 +156,10 @@ class Settings:
                         if (self.has_gemini and self.serper_api_key)
                         else ("Gemini Grounding + Google News RSS" if self.has_gemini else "Google News RSS")
                     ),
+                },
+                "tavily": {
+                    "configured": self.has_tavily,
+                    "masked": _mask(self.tavily_api_key),
                 },
                 "searxng": {
                     "configured": True,

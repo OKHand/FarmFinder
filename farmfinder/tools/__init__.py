@@ -5,7 +5,7 @@ from .gap_api import search_gap
 from .google_search import search_google
 from .juso_api import verify_road_address
 from .naver_search import search_naver
-from .web_search import search_duckduckgo, search_searxng
+from .web_search import search_duckduckgo, search_searxng, search_tavily
 from .webpage_reader import read_webpage
 
 __all__ = [
@@ -13,6 +13,7 @@ __all__ = [
     "search_naver",
     "search_duckduckgo",
     "search_searxng",
+    "search_tavily",
     "read_webpage",
     "search_gap",
     "search_atfis",

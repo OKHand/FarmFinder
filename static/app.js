@@ -68,6 +68,7 @@
       const strip = el("api-status-strip");
       const items = [
         { label: "Gemini · 구글검색", ok: apis.gemini?.configured },
+        { label: "Tavily", ok: apis.tavily?.configured },
         { label: "DuckDuckGo · SearXNG", ok: true },
         { label: "네이버 검색", ok: apis.naver?.configured },
         { label: "GAP 인증", ok: apis.gap?.configured },
@@ -943,6 +944,7 @@
         GAP_API_URL: el("cfg-gap-url").value,
         JUSO_API_KEY: el("cfg-juso-key").value,
         SERPER_API_KEY: el("cfg-serper-key").value,
+        TAVILY_API_KEY: el("cfg-tavily-key").value,
         SEARXNG_URL: el("cfg-searxng-url").value.trim() || "__CLEAR__",
         GOOGLE_SHEET_ID: el("cfg-sheet-id").value,
         GOOGLE_SHEET_TAB: el("cfg-sheet-tab").value,
@@ -955,7 +957,7 @@
         body: JSON.stringify({ updates }),
       });
       if (res.ok) {
-        ["cfg-gemini-key", "cfg-naver-secret", "cfg-gap-key", "cfg-juso-key", "cfg-serper-key"].forEach((id) => {
+        ["cfg-gemini-key", "cfg-naver-secret", "cfg-gap-key", "cfg-juso-key", "cfg-serper-key", "cfg-tavily-key"].forEach((id) => {
           el(id).value = "";
         });
         closeModal();
@@ -979,12 +981,13 @@
         const labels = [
           ["gemini", "1. Gemini AI 추론"],
           ["google_grounding", "2. 구글 웹 검색 (Serper / Grounding)"],
-          ["duckduckgo", "3. DuckDuckGo 무료 웹 검색"],
-          ["searxng", "4. SearXNG 무료 메타검색"],
-          ["naver", "5. 네이버 검색 API"],
-          ["gap", "6. 공공데이터포털 GAP API"],
-          ["juso", "7. 도로명주소 API (행안부 / 브이월드)"],
-          ["atfis", "8. aT FIS 생산자 페이지"],
+          ["tavily", "3. Tavily AI 웹 검색"],
+          ["duckduckgo", "4. DuckDuckGo 무료 웹 검색"],
+          ["searxng", "5. SearXNG 무료 메타검색"],
+          ["naver", "6. 네이버 검색 API"],
+          ["gap", "7. 공공데이터포털 GAP API"],
+          ["juso", "8. 도로명주소 API (행안부 / 브이월드)"],
+          ["atfis", "9. aT FIS 생산자 페이지"],
         ];
         box.innerHTML = labels
           .map(([k, title]) => {
