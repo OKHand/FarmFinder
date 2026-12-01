@@ -17,13 +17,15 @@ def _check_gemini(cfg: Settings) -> Dict[str, Any]:
     if not cfg.has_gemini:
         return {"ok": False, "status": "미설정", "detail": "GEMINI_API_KEY가 비어 있습니다."}
 
-    model = cfg.gemini_model or "gemini-2.5-flash"
+    model = cfg.gemini_model or "gemini-4-hydrogen"
     endpoint = (
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         f"?key={urllib.parse.quote(cfg.gemini_api_key)}"
     )
-    gen_cfg: Dict[str, Any] = {"maxOutputTokens": 16, "temperature": 0}
-    if "2.5-flash" in model:
+    gen_cfg: Dict[str, Any] = {"maxOutputTokens": 128, "temperature": 0}
+    if model.startswith(("gemini-4", "gemini-3")):
+        gen_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
+    elif "2.5-flash" in model:
         gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
     try:
         status, data, raw = http_post_json(

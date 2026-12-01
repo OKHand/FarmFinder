@@ -512,7 +512,10 @@ def _run_gemini_tool_loop(
 
     gen_cfg: Dict[str, Any] = {"temperature": 0.15}
     final_gen_cfg: Dict[str, Any] = {"temperature": 0.1, "responseMimeType": "application/json"}
-    if "2.5-flash" in model:
+    if model.startswith(("gemini-4", "gemini-3")):
+        gen_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
+        final_gen_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
+    elif "2.5-flash" in model:
         gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
         final_gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
 

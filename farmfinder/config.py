@@ -53,8 +53,8 @@ def load_dotenv_file(path: Path = ENV_PATH) -> Dict[str, str]:
 @dataclass
 class Settings:
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
-    gemini_search_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-4-hydrogen"
+    gemini_search_model: str = "gemini-4-hydrogen"
     serper_api_key: str = ""
     naver_client_id: str = ""
     naver_client_secret: str = ""
@@ -70,7 +70,7 @@ class Settings:
     def load(cls) -> "Settings":
         load_dotenv_file()
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        gemini_model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
         search_model = os.getenv("GEMINI_SEARCH_MODEL", "").strip() or gemini_model
         return cls(
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
