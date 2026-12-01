@@ -28,15 +28,19 @@ from .storage import save_investigation
 from .tools import (
     read_webpage,
     search_atfis,
+    search_duckduckgo,
     search_gap,
     search_google,
     search_naver,
+    search_searxng,
     verify_road_address,
 )
 from .tools.http_client import http_post_json
 
 TOOL_LABELS = {
     "search_google": "구글 웹·뉴스 검색",
+    "search_duckduckgo": "DuckDuckGo 웹 검색",
+    "search_searxng": "SearXNG 메타검색",
     "search_naver": "네이버 뉴스·블로그·지역 검색",
     "read_webpage": "기사·블로그 원문 정밀 열람",
     "search_gap": "GAP 인증농가 OpenAPI 조회",
@@ -61,6 +65,39 @@ GEMINI_TOOL_DECLARATIONS = [
                 "focus": {
                     "type": "STRING",
                     "description": "검색 초점: general | news | blog | address",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "search_duckduckgo",
+        "description": (
+            "DuckDuckGo 무료 웹 검색으로 한국 농업 기사, 블로그, 지자체 페이지, 농장 홈페이지 URL을 수집합니다. "
+            "핵심 2~4단어 검색어로 넓게 웹 문서를 찾을 때 유용합니다."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {
+                    "type": "STRING",
+                    "description": "검색어 (예: '천안 멜론 작목반', '봉양면 해오름농원')",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "search_searxng",
+        "description": (
+            "SearXNG 메타검색 엔진을 통해 여러 검색 엔진의 한국 웹 문서를 한꺼번에 검색합니다."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {
+                    "type": "STRING",
+                    "description": "검색어 (예: '천안 멜론 영농조합법인')",
                 },
             },
             "required": ["query"],
@@ -167,7 +204,7 @@ DISCOVERY_SYSTEM_INSTRUCTION = """당신은 대한민국 농산물 주산지 분
 을 폭넓게 조사하여 한눈에 비교·선택할 수 있는 목록으로 정리해 주세요.
 
 [1단계 발굴 지침]
-1. `search_google` (예: '{지역} {품목} 작목반', '{지역} {품목} 선도농가'), `search_naver` (뉴스·블로그·지역업체), `search_gap` (품목·지역 기준 단체인증/농가 조회), `search_atfis` (품목·지역 기준 법인/농협 조회)를 고루 활용하세요. 특히 `search_naver`와 `search_google`은 5단어 이상 길게 넣으면 0건이 나올 수 있으므로 '{지역} {품목} 작목반'처럼 핵심 2~3단어로 간결하게 검색하세요.
+1. `search_google` (예: '{지역} {품목} 작목반', '{지역} {품목} 선도농가'), `search_duckduckgo`, `search_searxng`, `search_naver` (뉴스·블로그·지역업체), `search_gap` (품목·지역 기준 단체인증/농가 조회), `search_atfis` (품목·지역 기준 법인/농협 조회)를 고루 활용하세요. 특히 `search_naver`, `search_google`, `search_duckduckgo`, `search_searxng`는 5단어 이상 길게 넣으면 0건이 나올 수 있으므로 '{지역} {품목} 작목반'처럼 핵심 2~3단어로 간결하게 검색하세요.
 2. 유망한 신문 기사(농민신문, 한국농어민신문, 지방지 등)가 보이면 필요시 `read_webpage`로 본문을 열어 정확한 작목반명, 회장/대표 성명, 소속 읍·면을 확인하세요.
 3. 절대 실존하지 않는 단체명이나 인명을 지어내지 마세요. 실제 검색 결과·공공데이터에서 확인된 단체·농가만 포함하세요.
 4. 확인된 권역 주소(`sub_region`)는 1단계에서 파악된 수준(예: '경북 의성군 봉양면', '충남 논산시 상월면' 등)으로 적고, 이미 전화번호나 상세 주소가 같이 나온 경우에만 함께 기재하세요.
@@ -188,7 +225,7 @@ DISCOVERY_SYSTEM_INSTRUCTION = """당신은 대한민국 농산물 주산지 분
       "phone": "1단계에서 바로 확인된 전화번호가 있으면 기재, 없으면 빈 문자열",
       "source_title": "출처 기사/DB 제목",
       "source_url": "https://...",
-      "source_type": "구글검색 | 네이버뉴스 | 네이버블로그 | 네이버지역 | GAP인증 | aT_FIS"
+      "source_type": "구글검색 | DuckDuckGo | SearXNG | 네이버뉴스 | 네이버블로그 | 네이버지역 | GAP인증 | aT_FIS"
     }
   ]
 }
@@ -198,7 +235,7 @@ INVESTIGATION_SYSTEM_INSTRUCTION = """당신은 대한민국 농산물 산지·�
 
 [핵심 탐색 원칙: 2단계 꼬리물기(단서 확장 및 세부주소·연락처 특정)]
 1. 1차 검색만으로 '~군 ~면' 수준에서 멈추지 마세요.
-2. 검색 도중 새로운 단서 — ① 읍·면 이름, ② 법정리 이름, ③ 농장명/과수원명/영농조합법인명, ④ 작목반 회장·반장·총무·대표자 성명, ⑤ 인증번호 — 가 하나라도 발견되면, 반드시 그 새 단서를 조합하여 2차·3차 검색(구글, 네이버 블로그/지역업체, GAP, aT FIS)을 이어가세요.
+2. 검색 도중 새로운 단서 — ① 읍·면 이름, ② 법정리 이름, ③ 농장명/과수원명/영농조합법인명, ④ 작목반 회장·반장·총무·대표자 성명, ⑤ 인증번호 — 가 하나라도 발견되면, 반드시 그 새 단서를 조합하여 2차·3차 검색(구글, DuckDuckGo, SearXNG, 네이버 블로그/지역업체, GAP, aT FIS)을 이어가세요.
    - 예시 A: 신문 기사에서 '봉양면'과 '김OO 회장'이 나왔다면 -> '봉양면 김OO 사과', '의성 김OO 농원'으로 구글·네이버 블로그·GAP 재검색
    - 예시 B: 중간에 '해오름농원'이라는 농장명이 나왔다면 -> '봉양면 해오름농원'으로 네이버 지역/블로그 검색 및 원문 열람(read_webpage) 수행
 3. 블로그나 기사 요약문에 주소 일부나 농장명이 보이면 반드시 `read_webpage`로 본문을 열어 요약문에 잘려 있는 '~리 번지', '도로명 주소', '전화번호(010-..., 지역번호)'를 직접 확인하세요.
@@ -279,6 +316,8 @@ def _execute_tool(name: str, args: Dict[str, Any], settings: Settings) -> Tuple[
             if w.get("url"):
                 urls.append(w["url"])
         summary_bits = []
+        if res.get("google_web_results"):
+            summary_bits.append(f"구글 웹 검색 {len(res['google_web_results'])}건")
         if res.get("grounded_summary"):
             summary_bits.append(f"구글 웹 요약 확보 ({len(res.get('grounding_sources', []))}개 웹 출처)")
         if res.get("google_news_articles"):
@@ -286,6 +325,26 @@ def _execute_tool(name: str, args: Dict[str, Any], settings: Settings) -> Tuple[
         if not summary_bits:
             summary_bits.append(res.get("grounding_notice", "검색 완료"))
         return res, f"검색어: {q}", " · ".join(summary_bits), urls[:6]
+
+    if name == "search_duckduckgo":
+        q = str(args.get("query", ""))
+        res = search_duckduckgo(query=q)
+        items = res.get("items") or []
+        for it in items[:6]:
+            if it.get("url"):
+                urls.append(it["url"])
+        msg = f"DuckDuckGo 웹 검색 {len(items)}건" if items else (res.get("error") or "결과 없음")
+        return res, f"검색어: {q}", msg, urls
+
+    if name == "search_searxng":
+        q = str(args.get("query", ""))
+        res = search_searxng(query=q, settings=settings)
+        items = res.get("items") or []
+        for it in items[:6]:
+            if it.get("url"):
+                urls.append(it["url"])
+        msg = f"SearXNG 검색 {len(items)}건" if items else (res.get("error") or "결과 없음")
+        return res, f"검색어: {q}", msg, urls
 
     if name == "search_naver":
         q = str(args.get("query", ""))
@@ -445,14 +504,23 @@ def _extract_preview_leaders(tool_name: str, tool_output: Dict[str, Any]) -> Lis
                     "source_type": "aT_FIS",
                 }
             )
-    elif tool_name in ("search_naver", "search_google"):
-        for m in (tool_output.get("items") or [])[:5]:
+    elif tool_name in ("search_naver", "search_google", "search_duckduckgo", "search_searxng"):
+        raw_items = list(tool_output.get("items") or [])
+        if tool_name == "search_google":
+            raw_items = list(tool_output.get("google_web_results") or []) + list(tool_output.get("google_news_articles") or [])
+        default_src = {
+            "search_naver": "네이버검색",
+            "search_google": "구글검색",
+            "search_duckduckgo": "DuckDuckGo",
+            "search_searxng": "SearXNG",
+        }[tool_name]
+        for m in raw_items[:5]:
             if not isinstance(m, dict):
                 continue
             title = str(m.get("title") or "").strip()
             if not title:
                 continue
-            src_type = str(m.get("source_type") or ("네이버검색" if tool_name == "search_naver" else "구글검색"))
+            src_type = str(m.get("source_type") or default_src)
             previews.append(
                 {
                     "leader_type": "수집 중인 단서",
@@ -465,7 +533,7 @@ def _extract_preview_leaders(tool_name: str, tool_output: Dict[str, Any]) -> Lis
                     "summary": str(m.get("snippet") or "")[:160],
                     "phone": str(m.get("phone") or "").strip(),
                     "source_title": title,
-                    "source_url": str(m.get("link") or ""),
+                    "source_url": str(m.get("url") or m.get("link") or ""),
                     "source_type": src_type,
                 }
             )

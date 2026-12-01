@@ -419,7 +419,7 @@
           </div>
           <div>
             <label class="field-label" for="cfg-gemini-model">Gemini 모델명</label>
-            <input id="cfg-gemini-model" class="input mono" type="text" value="gemini-2.5-flash" />
+            <input id="cfg-gemini-model" class="input mono" type="text" value="gemini-4-hydrogen" />
           </div>
         </div>
 
@@ -440,8 +440,8 @@
             <input id="cfg-gap-key" class="input mono" type="password" placeholder="일반 인증키 (Encoding/Decoding 모두 가능)" autocomplete="off" />
           </div>
           <div>
-            <label class="field-label" for="cfg-juso-key">4. 행안부 도로명주소 API 승인키</label>
-            <input id="cfg-juso-key" class="input mono" type="password" placeholder="devU01TX0FVVE..." autocomplete="off" />
+            <label class="field-label" for="cfg-juso-key">4. 행안부 도로명주소 / 브이월드 API 키</label>
+            <input id="cfg-juso-key" class="input mono" type="password" placeholder="승인키 또는 브이월드 API 키" autocomplete="off" />
           </div>
         </div>
 
@@ -455,9 +455,15 @@
           />
         </div>
 
-        <div>
-          <label class="field-label" for="cfg-serper-key">(선택) Serper.dev API Key — 무료 티어에서 구글 검색 보강이 필요할 때</label>
-          <input id="cfg-serper-key" class="input mono" type="password" placeholder="선택 사항" autocomplete="off" />
+        <div class="field-row-2">
+          <div>
+            <label class="field-label" for="cfg-serper-key">(선택) Serper.dev API Key — 구글 웹검색 보강</label>
+            <input id="cfg-serper-key" class="input mono" type="password" placeholder="선택 사항" autocomplete="off" />
+          </div>
+          <div>
+            <label class="field-label" for="cfg-searxng-url">(선택) SearXNG 인스턴스 URL (비워두면 공개 서버 사용)</label>
+            <input id="cfg-searxng-url" class="input mono" type="text" placeholder="예: https://search.lumy.live 또는 http://localhost:8080" autocomplete="off" />
+          </div>
         </div>
 
         <hr style="border: none; border-top: 1px solid var(--border-hairline); margin: 6px 0;" />

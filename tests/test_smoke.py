@@ -29,6 +29,12 @@ from farmfinder.storage import (
 from farmfinder.tools.gap_api import _format_gap_item, _parse_gap_response
 from farmfinder.tools.http_client import extract_korean_clues_from_text, html_to_clean_text
 from farmfinder.tools.juso_api import _sanitize_juso_keyword
+from farmfinder.tools.web_search import (
+    decode_duckduckgo_url,
+    parse_duckduckgo_html,
+    parse_searxng_html,
+    parse_searxng_json,
+)
 from farmfinder.tools.webpage_reader import _normalize_naver_blog_url
 
 
@@ -159,6 +165,31 @@ class FarmFinderUnitTests(unittest.TestCase):
             csv_bytes = export_records_csv(db_path=tmp_db)
             self.assertTrue(csv_bytes.startswith(b"\xef\xbb\xbf"))
             self.assertIn("광석딸기공선출하회", csv_bytes.decode("utf-8-sig"))
+
+    def test_duckduckgo_and_searxng_parsers(self) -> None:
+        self.assertEqual(
+            decode_duckduckgo_url("//duckduckgo.com/l/?uddg=https%3A%2F%2Ffarm.example.com%2F1&rut=abc"),
+            "https://farm.example.com/1",
+        )
+        ddg_html = (
+            '<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ffarm.example.com%2F1">'
+            '천안 <b>멜론</b> 작목반</a><a class="result__snippet">수신면 하늘그린멜론 농가 041-555-1234</a></div>'
+        )
+        ddg_items = parse_duckduckgo_html(ddg_html)
+        self.assertEqual(len(ddg_items), 1)
+        self.assertEqual(ddg_items[0]["url"], "https://farm.example.com/1")
+        self.assertIn("041-555-1234", ddg_items[0]["snippet"])
+
+        sx_json = '{"results":[{"title":"성환 멜론 농원","url":"https://coop.example.com/2","content":"<b>성환읍</b> 직거래"}]}'
+        sx_items = parse_searxng_json(sx_json)
+        self.assertEqual(len(sx_items), 1)
+        self.assertEqual(sx_items[0]["url"], "https://coop.example.com/2")
+        self.assertEqual(sx_items[0]["snippet"], "성환읍 직거래")
+
+        sx_html = '<article class="result"><a href="https://news.example.com/3">농민신문 멜론</a><p class="content">봉양면 선도농가</p></article>'
+        sx_html_items = parse_searxng_html(sx_html)
+        self.assertEqual(len(sx_html_items), 1)
+        self.assertEqual(sx_html_items[0]["url"], "https://news.example.com/3")
 
 
 if __name__ == "__main__":

@@ -68,6 +68,7 @@
       const strip = el("api-status-strip");
       const items = [
         { label: "Gemini · 구글검색", ok: apis.gemini?.configured },
+        { label: "DuckDuckGo · SearXNG", ok: true },
         { label: "네이버 검색", ok: apis.naver?.configured },
         { label: "GAP 인증", ok: apis.gap?.configured },
         { label: "도로명주소", ok: apis.juso?.configured },
@@ -98,6 +99,9 @@
       }
       if (apis.gap?.url) {
         el("cfg-gap-url").value = apis.gap.url;
+      }
+      if (apis.searxng?.url !== undefined) {
+        el("cfg-searxng-url").value = apis.searxng.url;
       }
       el("apps-script-snippet").textContent = state.appsScriptCode;
 
@@ -939,6 +943,7 @@
         GAP_API_URL: el("cfg-gap-url").value,
         JUSO_API_KEY: el("cfg-juso-key").value,
         SERPER_API_KEY: el("cfg-serper-key").value,
+        SEARXNG_URL: el("cfg-searxng-url").value.trim() || "__CLEAR__",
         GOOGLE_SHEET_ID: el("cfg-sheet-id").value,
         GOOGLE_SHEET_TAB: el("cfg-sheet-tab").value,
         GOOGLE_APPS_SCRIPT_WEBHOOK_URL: el("cfg-webhook-url").value,
@@ -973,11 +978,13 @@
         const r = data.results || {};
         const labels = [
           ["gemini", "1. Gemini AI 추론"],
-          ["google_grounding", "2. 구글 웹 검색 (Grounding)"],
-          ["naver", "3. 네이버 검색 API"],
-          ["gap", "4. 공공데이터포털 GAP API"],
-          ["juso", "5. 행안부 도로명주소 API"],
-          ["atfis", "6. aT FIS 생산자 페이지"],
+          ["google_grounding", "2. 구글 웹 검색 (Serper / Grounding)"],
+          ["duckduckgo", "3. DuckDuckGo 무료 웹 검색"],
+          ["searxng", "4. SearXNG 무료 메타검색"],
+          ["naver", "5. 네이버 검색 API"],
+          ["gap", "6. 공공데이터포털 GAP API"],
+          ["juso", "7. 도로명주소 API (행안부 / 브이월드)"],
+          ["atfis", "8. aT FIS 생산자 페이지"],
         ];
         box.innerHTML = labels
           .map(([k, title]) => {

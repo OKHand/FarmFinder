@@ -219,11 +219,48 @@ def _check_atfis() -> Dict[str, Any]:
         return {"ok": False, "status": "연결 실패", "detail": str(exc)}
 
 
+def _check_duckduckgo() -> Dict[str, Any]:
+    from .tools.web_search import search_duckduckgo
+
+    res = search_duckduckgo("의성 사과 작목반", limit=3)
+    if res.get("ok") and res.get("items"):
+        return {
+            "ok": True,
+            "status": "정상 연결",
+            "detail": f"DuckDuckGo 웹검색 정상 ({len(res['items'])}건 수신, API 키 불필요)",
+        }
+    return {
+        "ok": False,
+        "status": "일시 제한/오류",
+        "detail": res.get("error", "응답 없음"),
+    }
+
+
+def _check_searxng(cfg: Settings) -> Dict[str, Any]:
+    from .tools.web_search import search_searxng
+
+    res = search_searxng("의성 사과 작목반", limit=3, settings=cfg)
+    if res.get("ok") and res.get("items"):
+        inst = res.get("instance") or cfg.searxng_url or "공개 인스턴스"
+        return {
+            "ok": True,
+            "status": "정상 연결",
+            "detail": f"SearXNG 검색 정상 ({len(res['items'])}건 수신 · {inst})",
+        }
+    return {
+        "ok": False,
+        "status": "연결 확인 필요",
+        "detail": res.get("error", "응답 없음 (다른 SearXNG 인스턴스 URL 설정 가능)"),
+    }
+
+
 def run_all_diagnostics(settings: Settings | None = None) -> Dict[str, Any]:
     cfg = settings or Settings.load()
     return {
         "gemini": _check_gemini(cfg),
         "google_grounding": _check_google_grounding(cfg),
+        "duckduckgo": _check_duckduckgo(),
+        "searxng": _check_searxng(cfg),
         "naver": _check_naver(cfg),
         "gap": _check_gap(cfg),
         "juso": _check_juso(cfg),

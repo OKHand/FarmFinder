@@ -17,6 +17,7 @@ EDITABLE_KEYS = [
     "GEMINI_MODEL",
     "GEMINI_SEARCH_MODEL",
     "SERPER_API_KEY",
+    "SEARXNG_URL",
     "NAVER_CLIENT_ID",
     "NAVER_CLIENT_SECRET",
     "DATA_GO_KR_API_KEY",
@@ -56,6 +57,7 @@ class Settings:
     gemini_model: str = "gemini-4-hydrogen"
     gemini_search_model: str = "gemini-4-hydrogen"
     serper_api_key: str = ""
+    searxng_url: str = ""
     naver_client_id: str = ""
     naver_client_secret: str = ""
     data_go_kr_api_key: str = ""
@@ -77,6 +79,7 @@ class Settings:
             gemini_model=gemini_model,
             gemini_search_model=search_model,
             serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
+            searxng_url=os.getenv("SEARXNG_URL", "").strip(),
             naver_client_id=os.getenv("NAVER_CLIENT_ID", "").strip(),
             naver_client_secret=os.getenv("NAVER_CLIENT_SECRET", "").strip(),
             data_go_kr_api_key=os.getenv("DATA_GO_KR_API_KEY", "").strip(),
@@ -146,6 +149,13 @@ class Settings:
                         if (self.has_gemini and self.serper_api_key)
                         else ("Gemini Grounding + Google News RSS" if self.has_gemini else "Google News RSS")
                     ),
+                },
+                "searxng": {
+                    "configured": True,
+                    "url": self.searxng_url,
+                },
+                "duckduckgo": {
+                    "configured": True,
                 },
                 "naver": {
                     "configured": self.has_naver,
